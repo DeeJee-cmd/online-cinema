@@ -74,17 +74,9 @@ class PasswordResetToken(Base):
     )
 
 
-class Film(Base):
-    """Legacy model. Will be replaced by Movie after routers are ported."""
-
-    __tablename__ = "films"
-
-    id = Column(Integer, primary_key=True, index=True)
-    title = Column(String, index=True, nullable=False)
-    genre = Column(String, index=True, nullable=False)
-    price = Column(Float, nullable=False)
-
+# ---------------------------------------------------------------------------
 # Movie catalog
+# ---------------------------------------------------------------------------
 
 movie_genres = Table(
     "movie_genres",
@@ -142,7 +134,7 @@ class Genre(Base):
     __tablename__ = "genres"
 
     id = Column(Integer, primary_key=True, index=True)
-    name = Column(String(100), unique=True, nullable=False)
+    name = Column(String(255), unique=True, nullable=False)
 
     movies = relationship(
         "Movie", secondary=movie_genres, back_populates="genres"
@@ -175,7 +167,7 @@ class Certification(Base):
     __tablename__ = "certifications"
 
     id = Column(Integer, primary_key=True, index=True)
-    name = Column(String(50), unique=True, nullable=False)
+    name = Column(String(255), unique=True, nullable=False)
 
     movies = relationship("Movie", back_populates="certification")
 

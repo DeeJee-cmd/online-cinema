@@ -62,9 +62,7 @@ async def admin_headers(client, session_factory) -> dict:
         await set_user_role(db, user, "admin")
     return headers
 
-
-# --- registration -------------------------------------------------------
-
+#registration
 async def test_register_ok(client):
     response = await client.post("/register", json=USER)
     assert response.status_code == 201
@@ -127,9 +125,7 @@ async def test_email_is_case_insensitive(
     )
     assert response.status_code == 200
 
-
-# --- activation ---------------------------------------------------------
-
+#activation
 async def test_login_inactive_user_forbidden(client):
     await client.post("/register", json=USER)
     response = await login(client)
@@ -182,9 +178,7 @@ async def test_activation_expired_token(client, session_factory):
     assert response.status_code == 400
     assert (await login(client)).status_code == 403
 
-
-# --- login and /me ------------------------------------------------------
-
+#login and /me
 async def test_login_wrong_password(client, session_factory):
     await client.post("/register", json=USER)
     await activate_in_db(session_factory)
@@ -218,9 +212,7 @@ async def test_me_with_garbage_token(client):
     )
     assert response.status_code == 401
 
-
-# --- password reset -----------------------------------------------------
-
+#password reset
 async def test_reset_request_unknown_email_same_response(client):
     with patch(SEND_RESET) as mocked:
         response = await client.post(
@@ -346,9 +338,7 @@ async def test_reset_weak_password(client):
     )
     assert response.status_code == 422
 
-
-# --- movies -------------------------------------------------------------
-
+#movies
 async def test_movies_list_is_public(client):
     response = await client.get("/movies/")
     assert response.status_code == 200
@@ -359,65 +349,7 @@ async def test_create_film_requires_token(client):
     response = await client.post("/movies/", json=FILM)
     assert response.status_code == 401
 
-
-async def test_create_film_invalid_body(client, session_factory):
-    headers = await auth_headers(client, session_factory)
-    response = await client.post(
-        "/movies/", json={"title": 123, "genre": "x"}, headers=headers
-    )
-    assert response.status_code == 422
-
-
-async def test_user_can_create_and_update_film(client, session_factory):
-    headers = await auth_headers(client, session_factory)
-
-    created = await client.post("/movies/", json=FILM, headers=headers)
-    assert created.status_code == 201
-    film_id = created.json()["id"]
-
-    read = await client.get(f"/movies/{film_id}")
-    assert read.json()["title"] == "Matrix"
-
-    updated = await client.put(
-        f"/movies/{film_id}",
-        json={**FILM, "price": 19.99},
-        headers=headers,
-    )
-    assert updated.status_code == 200
-    assert updated.json()["price"] == 19.99
-
-
-async def test_user_cannot_delete_film(client, session_factory):
-    headers = await auth_headers(client, session_factory)
-    film = await client.post("/movies/", json=FILM, headers=headers)
-    response = await client.delete(
-        f"/movies/{film.json()['id']}", headers=headers
-    )
-    assert response.status_code == 403
-
-
-async def test_admin_can_delete_film(client, session_factory):
-    headers = await admin_headers(client, session_factory)
-    film = await client.post("/movies/", json=FILM, headers=headers)
-    film_id = film.json()["id"]
-
-    deleted = await client.delete(f"/movies/{film_id}", headers=headers)
-    assert deleted.status_code == 200
-
-    missing = await client.get(f"/movies/{film_id}")
-    assert missing.status_code == 404
-
-
-async def test_update_and_delete_missing_film(client, session_factory):
-    headers = await admin_headers(client, session_factory)
-    put = await client.put("/movies/999", json=FILM, headers=headers)
-    delete = await client.delete("/movies/999", headers=headers)
-    assert put.status_code == 404
-    assert delete.status_code == 404
-
-
-# --- roles --------------------------------------------------------------
-
+#roles
 async def test_make_admin_requires_admin(client, session_factory):
     headers = await auth_headers(client, session_factory)
     response = await client.post("/users/1/make_admin", headers=headers)

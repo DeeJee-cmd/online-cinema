@@ -1,65 +1,130 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from crud import (
-    create_film,
-    delete_film,
-    get_film,
-    get_films,
-    update_film,
+    AlreadyExistsError,
+    RelatedNotFoundError,
+    create_movie,
+    delete_movie,
+    get_movie,
+    get_movies,
+    update_movie,
 )
 from database import get_db
-from dependencies import get_current_user, require_admin
-from models import User
-from schemas import FilmCreate, FilmRead, FilmUpdate
+from dependencies import require_moderator
+from schemas import MovieCreate, MovieRead, MovieUpdate
 
-router = APIRouter()
+router = APIRouter(tags=["Movies"])
 
-FILM_NOT_FOUND = "Film not found"
+MOVIE_NOT_FOUND = "Movie not found"
 
-
-@router.get("/movies/", response_model=list[FilmRead])
-async def list_films(db: AsyncSession = Depends(get_db)):
-    return await get_films(db)
-
-
-@router.get("/movies/{film_id}", response_model=FilmRead)
-async def read_film(film_id: int, db: AsyncSession = Depends(get_db)):
-    film = await get_film(db, film_id)
-    if film is None:
-        raise HTTPException(status_code=404, detail=FILM_NOT_FOUND)
-    return film
+MODERATOR_RESPONSES = {
+    401: {"description": "Not authenticated."},
+    403: {"description": "Moderator or admin role required."},
+}
+BODY_RESPONSES = {
+    404: {"description": "A genre, star, director or certification in the "
+                         "request body does not exist."},
+    409: {"description": "A movie with the same name, year and time exists."},
+}
 
 
-@router.post("/movies/", response_model=FilmRead, status_code=201)
-async def add_film(
-        film: FilmCreate,
+@router.get(
+    "/movies/",
+    response_model=list[MovieRead],
+    summary="List movies",
+    description="Returns all movies with their certification, genres, "
+                "stars and directors. Public.",
+)
+async def list_movies(db: AsyncSession = Depends(get_db)):
+    return await get_movies(db)
+
+
+@router.get(
+    "/movies/{movie_id}",
+    response_model=MovieRead,
+    summary="Get one movie",
+    responses={404: {"description": MOVIE_NOT_FOUND}},
+)
+async def read_movie(movie_id: int, db: AsyncSession = Depends(get_db)):
+    movie = await get_movie(db, movie_id)
+    if movie is None:
+        raise HTTPException(status_code=404, detail=MOVIE_NOT_FOUND)
+    return movie
+
+
+@router.post(
+    "/movies/",
+    response_model=MovieRead,
+    status_code=201,
+    summary="Create a movie",
+    description=(
+        "Creates a movie. `certification_id` is required and must exist. "
+        "`genre_ids`, `star_ids` and `director_ids` are optional lists of "
+        "existing ids. The combination of name, year and time must be "
+        "unique. Moderators and admins only."
+    ),
+    responses={**MODERATOR_RESPONSES, **BODY_RESPONSES},
+)
+async def add_movie(
+        body: MovieCreate,
         db: AsyncSession = Depends(get_db),
-        current_user: User = Depends(get_current_user),
+        moderator=Depends(require_moderator),
 ):
-    return await create_film(db, film)
+    try:
+        return await create_movie(db, body)
+    except AlreadyExistsError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RelatedNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-@router.put("/movies/{film_id}", response_model=FilmRead)
-async def edit_film(
-        film_id: int,
-        film: FilmUpdate,
+@router.put(
+    "/movies/{movie_id}",
+    response_model=MovieRead,
+    summary="Replace a movie",
+    description=(
+        "Replaces all fields of a movie, including its genres, stars and "
+        "directors. Moderators and admins only."
+    ),
+    responses={
+        **MODERATOR_RESPONSES,
+        **BODY_RESPONSES,
+        404: {"description": "Movie, or a record from the body, not found."},
+    },
+)
+async def edit_movie(
+        movie_id: int,
+        body: MovieUpdate,
         db: AsyncSession = Depends(get_db),
-        current_user: User = Depends(get_current_user),
+        moderator=Depends(require_moderator),
 ):
-    updated_film = await update_film(db, film_id, film)
-    if updated_film is None:
-        raise HTTPException(status_code=404, detail=FILM_NOT_FOUND)
-    return updated_film
+    try:
+        movie = await update_movie(db, movie_id, body)
+    except AlreadyExistsError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RelatedNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if movie is None:
+        raise HTTPException(status_code=404, detail=MOVIE_NOT_FOUND)
+    return movie
 
 
-@router.delete("/movies/{film_id}", response_model=FilmRead)
-async def remove_film(
-        film_id: int,
+@router.delete(
+    "/movies/{movie_id}",
+    status_code=204,
+    summary="Delete a movie",
+    description="Moderators and admins only.",
+    responses={
+        **MODERATOR_RESPONSES,
+        404: {"description": MOVIE_NOT_FOUND},
+    },
+)
+async def remove_movie(
+        movie_id: int,
         db: AsyncSession = Depends(get_db),
-        admin: User = Depends(require_admin),
+        moderator=Depends(require_moderator),
 ):
-    deleted_film = await delete_film(db, film_id)
-    if deleted_film is None:
-        raise HTTPException(status_code=404, detail=FILM_NOT_FOUND)
-    return deleted_film
+    if not await delete_movie(db, movie_id):
+        raise HTTPException(status_code=404, detail=MOVIE_NOT_FOUND)
+    return Response(status_code=204)
