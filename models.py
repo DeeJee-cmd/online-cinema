@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import (
@@ -7,15 +8,24 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    Numeric,
     String,
+    Table,
+    Text,
+    UniqueConstraint,
     false,
 )
-from sqlalchemy.orm import declarative_base
+from sqlalchemy.orm import declarative_base, relationship
 
 Base = declarative_base()
 
+
 def default_expiry() -> datetime:
     return datetime.now(timezone.utc) + timedelta(hours=24)
+
+
+def generate_uuid() -> str:
+    return str(uuid.uuid4())
 
 
 class User(Base):
@@ -65,9 +75,154 @@ class PasswordResetToken(Base):
 
 
 class Film(Base):
+    """Legacy model. Will be replaced by Movie after routers are ported."""
+
     __tablename__ = "films"
 
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String, index=True, nullable=False)
     genre = Column(String, index=True, nullable=False)
     price = Column(Float, nullable=False)
+
+# Movie catalog
+
+movie_genres = Table(
+    "movie_genres",
+    Base.metadata,
+    Column(
+        "movie_id",
+        Integer,
+        ForeignKey("movies.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "genre_id",
+        Integer,
+        ForeignKey("genres.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
+
+movie_stars = Table(
+    "movie_stars",
+    Base.metadata,
+    Column(
+        "movie_id",
+        Integer,
+        ForeignKey("movies.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "star_id",
+        Integer,
+        ForeignKey("stars.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
+
+movie_directors = Table(
+    "movie_directors",
+    Base.metadata,
+    Column(
+        "movie_id",
+        Integer,
+        ForeignKey("movies.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "director_id",
+        Integer,
+        ForeignKey("directors.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
+
+
+class Genre(Base):
+    __tablename__ = "genres"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), unique=True, nullable=False)
+
+    movies = relationship(
+        "Movie", secondary=movie_genres, back_populates="genres"
+    )
+
+
+class Star(Base):
+    __tablename__ = "stars"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(255), unique=True, nullable=False)
+
+    movies = relationship(
+        "Movie", secondary=movie_stars, back_populates="stars"
+    )
+
+
+class Director(Base):
+    __tablename__ = "directors"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(255), unique=True, nullable=False)
+
+    movies = relationship(
+        "Movie", secondary=movie_directors, back_populates="directors"
+    )
+
+
+class Certification(Base):
+    __tablename__ = "certifications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(50), unique=True, nullable=False)
+
+    movies = relationship("Movie", back_populates="certification")
+
+
+class Movie(Base):
+    __tablename__ = "movies"
+    __table_args__ = (
+        UniqueConstraint("name", "year", "time", name="uq_movie_name_year_time"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    uuid = Column(
+        String(36), unique=True, nullable=False, default=generate_uuid
+    )
+    name = Column(String(255), index=True, nullable=False)
+    year = Column(Integer, index=True, nullable=False)
+    time = Column(Integer, nullable=False)
+    imdb = Column(Float, index=True, nullable=False)
+    votes = Column(Integer, nullable=False)
+    meta_score = Column(Float, nullable=True)
+    gross = Column(Float, nullable=True)
+    description = Column(Text, nullable=False)
+    price = Column(Numeric(10, 2), nullable=False)
+    certification_id = Column(
+        Integer, ForeignKey("certifications.id"), nullable=False
+    )
+
+    # lazy="selectin" loads related rows with an extra query, which is
+    # required with the async session (lazy loading would raise an error).
+    certification = relationship(
+        "Certification", back_populates="movies", lazy="selectin"
+    )
+    genres = relationship(
+        "Genre",
+        secondary=movie_genres,
+        back_populates="movies",
+        lazy="selectin",
+    )
+    stars = relationship(
+        "Star",
+        secondary=movie_stars,
+        back_populates="movies",
+        lazy="selectin",
+    )
+    directors = relationship(
+        "Director",
+        secondary=movie_directors,
+        back_populates="movies",
+        lazy="selectin",
+    )
