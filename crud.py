@@ -1,4 +1,4 @@
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models import (
@@ -11,7 +11,7 @@ from models import (
     Star,
     User,
 )
-from schemas import MovieCreate, MovieUpdate, UserCreate
+from schemas import MovieCreate, MovieFilters, MovieUpdate, UserCreate
 from security import generate_token, hash_password
 
 RELATION_FIELDS = {"genre_ids", "star_ids", "director_ids"}
@@ -166,9 +166,88 @@ async def get_movie(db: AsyncSession, movie_id: int) -> Movie | None:
     return result.scalar_one_or_none()
 
 
-async def get_movies(db: AsyncSession) -> list[Movie]:
-    result = await db.execute(select(Movie).order_by(Movie.id))
-    return list(result.scalars().all())
+SORT_COLUMNS = {
+    "id": Movie.id,
+    "name": Movie.name,
+    "year": Movie.year,
+    "imdb": Movie.imdb,
+    "price": Movie.price,
+    "votes": Movie.votes,
+}
+
+
+def _escape_like(value: str) -> str:
+    """Escape LIKE wildcards so that '%' and '_' are searched literally."""
+    return (
+        value.replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
+
+
+def _apply_filters(query, filters: MovieFilters):
+    if filters.year is not None:
+        query = query.where(Movie.year == filters.year)
+    if filters.year_from is not None:
+        query = query.where(Movie.year >= filters.year_from)
+    if filters.year_to is not None:
+        query = query.where(Movie.year <= filters.year_to)
+    if filters.imdb_min is not None:
+        query = query.where(Movie.imdb >= filters.imdb_min)
+    if filters.imdb_max is not None:
+        query = query.where(Movie.imdb <= filters.imdb_max)
+    if filters.price_min is not None:
+        query = query.where(Movie.price >= filters.price_min)
+    if filters.price_max is not None:
+        query = query.where(Movie.price <= filters.price_max)
+    if filters.certification_id is not None:
+        query = query.where(
+            Movie.certification_id == filters.certification_id
+        )
+    if filters.genre_id is not None:
+        query = query.where(Movie.genres.any(Genre.id == filters.genre_id))
+    if filters.star_id is not None:
+        query = query.where(Movie.stars.any(Star.id == filters.star_id))
+    if filters.director_id is not None:
+        query = query.where(
+            Movie.directors.any(Director.id == filters.director_id)
+        )
+    if filters.search:
+        pattern = f"%{_escape_like(filters.search)}%"
+        query = query.where(
+            or_(
+                Movie.name.ilike(pattern, escape="\\"),
+                Movie.description.ilike(pattern, escape="\\"),
+                Movie.stars.any(Star.name.ilike(pattern, escape="\\")),
+                Movie.directors.any(
+                    Director.name.ilike(pattern, escape="\\")
+                ),
+            )
+        )
+    return query
+
+
+async def get_movies_page(
+        db: AsyncSession,
+        filters: MovieFilters,
+) -> tuple[list[Movie], int]:
+    """Return one page of movies and the total number of matches."""
+    count_query = _apply_filters(
+        select(func.count()).select_from(Movie), filters
+    )
+    total = (await db.execute(count_query)).scalar_one()
+
+    column = SORT_COLUMNS[filters.sort_by]
+    ordering = column.desc() if filters.order == "desc" else column.asc()
+    query = (
+        _apply_filters(select(Movie), filters)
+        # Movie.id keeps the order stable when sorted values are equal.
+        .order_by(ordering, Movie.id.asc())
+        .offset((filters.page - 1) * filters.per_page)
+        .limit(filters.per_page)
+    )
+    result = await db.execute(query)
+    return list(result.scalars().all()), total
 
 
 async def create_movie(db: AsyncSession, data: MovieCreate) -> Movie:
