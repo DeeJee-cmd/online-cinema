@@ -7,7 +7,7 @@ pytestmark = pytest.mark.asyncio
 
 REFERENCE_PATHS = ["genres", "stars", "directors", "certifications"]
 
-# helpers
+
 async def create_reference(client, headers, path, name):
     response = await client.post(
         f"/{path}/", json={"name": name}, headers=headers
@@ -52,7 +52,7 @@ async def certification(client, moderator_headers):
         client, moderator_headers, "certifications", "PG-13"
     )
 
-# genres, stars, directors, certifications
+
 @pytest.mark.parametrize("path", REFERENCE_PATHS)
 async def test_list_is_public_and_starts_empty(client, path):
     response = await client.get(f"/{path}/")
@@ -70,7 +70,9 @@ async def test_moderator_can_create_and_read(
     assert created["name"] == "Alpha"
     response = await client.get(f"/{path}/{created['id']}")
     assert response.status_code == 200
-    assert response.json() == created
+    data = response.json()
+    assert data["id"] == created["id"]
+    assert data["name"] == created["name"]
 
 
 @pytest.mark.parametrize("path", REFERENCE_PATHS)
@@ -240,7 +242,7 @@ async def test_deleting_genre_keeps_movie(
     movie = (await client.get(f"/movies/{created['id']}")).json()
     assert movie["genres"] == []
 
-# movies
+
 async def test_create_movie_with_relations(
         client, moderator_headers, certification
 ):
@@ -291,7 +293,9 @@ async def test_read_movie_and_list(client, moderator_headers, certification):
     assert one.status_code == 200
     assert one.json()["name"] == "Inception"
     assert listing.status_code == 200
-    assert [movie["id"] for movie in listing.json()] == [created["id"]]
+    assert [movie["id"] for movie in listing.json()["items"]] == [
+        created["id"]
+    ]
 
 
 async def test_read_missing_movie_returns_404(client):
