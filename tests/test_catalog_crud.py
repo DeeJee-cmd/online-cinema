@@ -70,7 +70,9 @@ async def test_moderator_can_create_and_read(
     assert created["name"] == "Alpha"
     response = await client.get(f"/{path}/{created['id']}")
     assert response.status_code == 200
-    assert response.json() == created
+    data = response.json()
+    assert data["id"] == created["id"]
+    assert data["name"] == created["name"]
 
 
 @pytest.mark.parametrize("path", REFERENCE_PATHS)

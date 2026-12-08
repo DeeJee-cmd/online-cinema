@@ -10,8 +10,15 @@ from models import (
     PasswordResetToken,
     Star,
     User,
+    movie_genres,
 )
-from schemas import MovieCreate, MovieFilters, MovieUpdate, UserCreate
+from schemas import (
+    GenreListQuery,
+    MovieCreate,
+    MovieFilters,
+    MovieUpdate,
+    UserCreate,
+)
 from security import generate_token, hash_password
 
 RELATION_FIELDS = {"genre_ids", "star_ids", "director_ids"}
@@ -102,6 +109,59 @@ async def delete_named(db: AsyncSession, model: type, item_id: int) -> bool:
     await db.delete(item)
     await db.commit()
     return True
+
+
+# ---------------------------------------------------------------------------
+# Genres with movie counts
+# ---------------------------------------------------------------------------
+
+def _genre_rows():
+    """SELECT genre id, name and the number of its movies (0 when empty)."""
+    movies_count = func.count(movie_genres.c.movie_id)
+    statement = (
+        select(Genre.id, Genre.name, movies_count.label("movies_count"))
+        .outerjoin(movie_genres, movie_genres.c.genre_id == Genre.id)
+        .group_by(Genre.id, Genre.name)
+    )
+    return statement, movies_count
+
+
+def _row_to_dict(row) -> dict:
+    return {
+        "id": row.id,
+        "name": row.name,
+        "movies_count": row.movies_count,
+    }
+
+
+async def get_genres_with_counts(
+        db: AsyncSession,
+        query: GenreListQuery,
+) -> list[dict]:
+    statement, movies_count = _genre_rows()
+    if query.min_movies > 0:
+        statement = statement.having(movies_count >= query.min_movies)
+
+    columns = {
+        "id": Genre.id,
+        "name": func.lower(Genre.name),
+        "movies_count": movies_count,
+    }
+    column = columns[query.sort_by]
+    ordering = column.desc() if query.order == "desc" else column.asc()
+    # Genre.id keeps the order stable when sorted values are equal.
+    result = await db.execute(statement.order_by(ordering, Genre.id.asc()))
+    return [_row_to_dict(row) for row in result.all()]
+
+
+async def get_genre_with_count(
+        db: AsyncSession,
+        genre_id: int,
+) -> dict | None:
+    statement, _ = _genre_rows()
+    result = await db.execute(statement.where(Genre.id == genre_id))
+    row = result.first()
+    return _row_to_dict(row) if row is not None else None
 
 
 # ---------------------------------------------------------------------------

@@ -26,35 +26,39 @@ def build_reference_router(
         prefix: str,
         tag: str,
         label: str,
+        include_reads: bool = True,
 ) -> APIRouter:
     """Create CRUD endpoints for an entity that only has a unique name.
 
     Reading is public. Creating, updating and deleting require the
-    moderator or admin role.
+    moderator or admin role. Pass include_reads=False when the GET endpoints
+    are provided by another router (genres return movie counts).
     """
     router = APIRouter(prefix=prefix, tags=[tag])
     not_found = f"{label} not found"
 
-    @router.get(
-        "/",
-        response_model=list[NameRead],
-        summary=f"List all {tag.lower()}",
-        description=f"Returns every {label.lower()} ordered by id. Public.",
-    )
-    async def list_items(db: AsyncSession = Depends(get_db)):
-        return await list_named(db, model)
+    if include_reads:
 
-    @router.get(
-        "/{item_id}",
-        response_model=NameRead,
-        summary=f"Get one {label.lower()}",
-        responses={404: {"description": f"{label} not found."}},
-    )
-    async def read_item(item_id: int, db: AsyncSession = Depends(get_db)):
-        item = await get_named(db, model, item_id)
-        if item is None:
-            raise HTTPException(status_code=404, detail=not_found)
-        return item
+        @router.get(
+            "/",
+            response_model=list[NameRead],
+            summary=f"List all {tag.lower()}",
+            description=f"Returns every {label.lower()} ordered by id. Public.",
+        )
+        async def list_items(db: AsyncSession = Depends(get_db)):
+            return await list_named(db, model)
+
+        @router.get(
+            "/{item_id}",
+            response_model=NameRead,
+            summary=f"Get one {label.lower()}",
+            responses={404: {"description": f"{label} not found."}},
+        )
+        async def read_item(item_id: int, db: AsyncSession = Depends(get_db)):
+            item = await get_named(db, model, item_id)
+            if item is None:
+                raise HTTPException(status_code=404, detail=not_found)
+            return item
 
     @router.post(
         "/",
@@ -135,7 +139,9 @@ def build_reference_router(
     return router
 
 
-genres_router = build_reference_router(Genre, "/genres", "Genres", "Genre")
+genres_router = build_reference_router(
+    Genre, "/genres", "Genres", "Genre", include_reads=False
+)
 stars_router = build_reference_router(Star, "/stars", "Stars", "Star")
 directors_router = build_reference_router(
     Director, "/directors", "Directors", "Director"

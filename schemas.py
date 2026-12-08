@@ -28,6 +28,27 @@ class NameRead(NameCreate):
     model_config = ConfigDict(from_attributes=True)
 
 
+class GenreRead(NameRead):
+    movies_count: int = Field(description="Number of movies in this genre.")
+
+
+class GenreListQuery(BaseModel):
+    """Query parameters of GET /genres/."""
+
+    sort_by: Literal["id", "name", "movies_count"] = Field(
+        default="id", description="Field to sort by."
+    )
+    order: Literal["asc", "desc"] = Field(
+        default="asc", description="Sort direction."
+    )
+    min_movies: int = Field(
+        default=0,
+        ge=0,
+        description="Hide genres that have fewer movies. "
+                    "Use 1 to hide empty genres.",
+    )
+
+
 class MovieBase(BaseModel):
     name: Name = Field(description="Movie title.")
     year: int = Field(ge=1888, le=2100, description="Release year.")
