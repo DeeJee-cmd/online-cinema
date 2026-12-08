@@ -22,9 +22,10 @@ is covered by tests and is documented in Swagger and in this README.
 7. [Authentication](#authentication)
 8. [Feature 1: movie catalog management](#feature-1-movie-catalog-management)
 9. [Feature 2: browsing the catalog](#feature-2-browsing-the-catalog)
-10. [Error format](#error-format)
-11. [Roadmap](#roadmap)
-12. [Git workflow](#git-workflow)
+10. [Feature 3: genres with movie counts](#feature-3-genres-with-movie-counts)
+11. [Error format](#error-format)
+12. [Roadmap](#roadmap)
+13. [Git workflow](#git-workflow)
 
 ---
 
@@ -49,12 +50,14 @@ online-cinema/
 │   ├── auth.py              # registration, activation, login, password reset
 │   ├── users.py             # user endpoints
 │   ├── movies.py            # movie list, details and moderator CRUD
-│   └── reference.py         # genres, stars, directors, certifications
+│   ├── genres.py            # genre list and details with movie counts
+│   └── reference.py         # create, rename and delete genres, stars, directors, certifications
 ├── tests/
 │   ├── conftest.py          # shared fixtures (test database, auth headers)
 │   ├── test_api.py          # accounts and authentication tests
 │   ├── test_catalog_crud.py # moderator CRUD tests
-│   └── test_movie_catalog.py# pagination, filters, search, sorting tests
+│   ├── test_movie_catalog.py# pagination, filters, search, sorting tests
+│   └── test_genre_counts.py # genres with movie counts tests
 ├── main.py                  # application entry point
 ├── models.py                # database models
 ├── schemas.py               # request and response schemas
@@ -241,7 +244,7 @@ Genres, stars, directors and certifications use the same five operations under
 
 | Method | Path | Access | Description |
 |---|---|---|---|
-| GET | `/genres/` | public | List all, ordered by id |
+| GET | `/genres/` | public | List all, ordered by id (genres also return `movies_count`, see [Feature 3](#feature-3-genres-with-movie-counts)) |
 | GET | `/genres/{item_id}` | public | One record |
 | POST | `/genres/` | moderator | Create, body `{"name": "Drama"}` |
 | PUT | `/genres/{item_id}` | moderator | Rename, body `{"name": "Thriller"}` |
@@ -444,6 +447,91 @@ affected.
 
 ---
 
+## Feature 3: genres with movie counts
+
+The genre list shows how many movies each genre has. Following a genre to its
+movies is done with the catalog filter from Feature 2.
+
+Branch: `feature/genres-with-counts`.
+
+### Endpoints
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| GET | `/genres/` | public | All genres with `movies_count` |
+| GET | `/genres/{item_id}` | public | One genre with `movies_count` |
+
+Creating, renaming and deleting genres is described in
+[Feature 1](#feature-1-movie-catalog-management). Those responses contain only
+`id` and `name`.
+
+### Parameters of `GET /genres/`
+
+All parameters are optional.
+
+| Parameter | Values | Default | Meaning |
+|---|---|---|---|
+| `sort_by` | `id`, `name`, `movies_count` | `id` | Field to sort by. Sorting by `name` ignores case. |
+| `order` | `asc`, `desc` | `asc` | Sort direction |
+| `min_movies` | integer, 0 or more | `0` | Hide genres with fewer movies. `1` hides empty genres. |
+
+Genres with equal values are ordered by id.
+
+### Response
+
+```json
+[
+  {"id": 1, "name": "Drama", "movies_count": 3},
+  {"id": 2, "name": "Sci-Fi", "movies_count": 2},
+  {"id": 3, "name": "Comedy", "movies_count": 1},
+  {"id": 4, "name": "Western", "movies_count": 0}
+]
+```
+
+### Rules
+
+- A genre without movies is listed with `movies_count` 0 (use `min_movies=1`
+  to hide it).
+- A movie with several genres is counted once in each of them.
+- The count always reflects the current data: it changes when a movie is
+  created, deleted, or when its genres are replaced with `PUT /movies/{id}`.
+- To show the movies of a genre, call `GET /movies/?genre_id=<id>`. Its
+  `total_items` equals the `movies_count` of that genre.
+
+### Examples
+
+The most popular genres first:
+
+```bash
+curl "http://127.0.0.1:8000/genres/?sort_by=movies_count&order=desc"
+```
+
+Only genres that have movies, sorted by name:
+
+```bash
+curl "http://127.0.0.1:8000/genres/?min_movies=1&sort_by=name"
+```
+
+One genre:
+
+```bash
+curl http://127.0.0.1:8000/genres/2
+```
+
+```json
+{"id": 2, "name": "Sci-Fi", "movies_count": 2}
+```
+
+### Status codes
+
+| Code | When |
+|---|---|
+| 200 | Valid request |
+| 404 | `GET /genres/{item_id}` for a genre that does not exist |
+| 422 | Invalid parameter: `sort_by=color`, `order=sideways`, `min_movies=-1` |
+
+---
+
 ## Error format
 
 All errors use the same JSON shape.
@@ -474,7 +562,7 @@ Each feature has its own branch, tests and documentation.
 |---|---|---|---|
 | 1 | Movie models and moderator CRUD | `feature/movie-models-moderator-crud` | done |
 | 2 | Catalog: pagination, filters, sorting, search | `feature/movie-catalog-filters` | done |
-| 3 | Genres with movie counts | `feature/genres-with-counts` | planned |
+| 3 | Genres with movie counts | `feature/genres-with-counts` | done |
 | 4 | Favorites | `feature/favorites` | planned |
 | 5 | Likes, dislikes and 10-point ratings | `feature/movie-likes-ratings` | planned |
 | 6 | Comments, replies and notifications | `feature/movie-comments` | planned |
