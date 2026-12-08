@@ -342,7 +342,7 @@ async def test_reset_weak_password(client):
 async def test_movies_list_is_public(client):
     response = await client.get("/movies/")
     assert response.status_code == 200
-    assert response.json() == []
+    assert response.json()["items"] == []
 
 
 async def test_create_film_requires_token(client):
