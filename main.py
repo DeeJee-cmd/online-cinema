@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from routers import auth, movies, reference, users
+from routers import auth, genres, movies, reference, users
 
 app = FastAPI(
     title="Online Cinema",
@@ -12,6 +12,7 @@ app = FastAPI(
 app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(movies.router)
+app.include_router(genres.router)
 for reference_router in reference.routers:
     app.include_router(reference_router)
 
