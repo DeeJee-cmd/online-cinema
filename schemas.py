@@ -1,6 +1,6 @@
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
-from datetime import datetime
 
 from pydantic import (
     BaseModel,
@@ -8,7 +8,6 @@ from pydantic import (
     EmailStr,
     Field,
     StringConstraints,
-    field_serializer,
     model_validator,
 )
 
@@ -188,6 +187,70 @@ class MoviePage(BaseModel):
     total_pages: int
 
 
+class FavoriteFilters(MovieFilters):
+    """Query parameters of GET /favorites/.
+
+    The same filters, search and sorting as the catalog, plus sorting by the
+    time a movie was added to the favorites (newest first by default).
+    """
+
+    sort_by: Literal[
+        "added_at", "id", "name", "year", "imdb", "price", "votes"
+    ] = Field(
+        default="added_at",
+        description="Field to sort by. `added_at` is the time the movie "
+                    "was added to the favorites.",
+    )
+    order: Literal["asc", "desc"] | None = Field(
+        default=None,
+        description="Sort direction. When omitted: `desc` for `added_at` "
+                    "(newest first) and `asc` for every other field.",
+    )
+
+
+class FavoriteMovieRead(MovieRead):
+    added_at: datetime = Field(
+        description="When the movie was added to the favorites (UTC)."
+    )
+
+
+class FavoritePage(BaseModel):
+    items: list[FavoriteMovieRead]
+    page: int
+    per_page: int
+    total_items: int
+    total_pages: int
+
+
+class ReactionBody(BaseModel):
+    reaction: Literal["like", "dislike"] = Field(
+        description="`like` or `dislike`."
+    )
+
+
+class RatingBody(BaseModel):
+    score: int = Field(ge=1, le=10, description="Whole number from 1 to 10.")
+
+
+class FeedbackStats(BaseModel):
+    movie_id: int
+    likes: int = Field(description="Number of likes.")
+    dislikes: int = Field(description="Number of dislikes.")
+    ratings_count: int = Field(description="Number of users who rated.")
+    average_rating: float | None = Field(
+        description="Average score rounded to 2 decimals, "
+                    "or null when nobody rated the movie."
+    )
+
+
+class MyFeedback(BaseModel):
+    movie_id: int
+    reaction: Literal["like", "dislike"] | None = Field(
+        description="My reaction, or null."
+    )
+    score: int | None = Field(description="My rating, or null.")
+
+
 class UserBase(BaseModel):
     email: EmailStr
 
@@ -226,16 +289,3 @@ class PasswordResetComplete(BaseModel):
 
 class Message(BaseModel):
     message: str
-
-
-class FavoriteRead(BaseModel):
-    id: int
-    movie_id: int
-    added_at: datetime
-    movie: MovieRead
-
-    model_config = ConfigDict(from_attributes=True)
-
-    @field_serializer('added_at')
-    def serialize_datetime(self, dt: datetime, _info):
-        return dt.isoformat()

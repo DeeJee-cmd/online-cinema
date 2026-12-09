@@ -23,9 +23,11 @@ is covered by tests and is documented in Swagger and in this README.
 8. [Feature 1: movie catalog management](#feature-1-movie-catalog-management)
 9. [Feature 2: browsing the catalog](#feature-2-browsing-the-catalog)
 10. [Feature 3: genres with movie counts](#feature-3-genres-with-movie-counts)
-11. [Error format](#error-format)
-12. [Roadmap](#roadmap)
-13. [Git workflow](#git-workflow)
+11. [Feature 4: favorites](#feature-4-favorites)
+12. [Feature 5: likes, dislikes and ratings](#feature-5-likes-dislikes-and-ratings)
+13. [Error format](#error-format)
+14. [Roadmap](#roadmap)
+15. [Git workflow](#git-workflow)
 
 ---
 
@@ -51,13 +53,17 @@ online-cinema/
 │   ├── users.py             # user endpoints
 │   ├── movies.py            # movie list, details and moderator CRUD
 │   ├── genres.py            # genre list and details with movie counts
+│   ├── favorites.py         # add, remove and list favorite movies
+│   ├── feedback.py          # likes, dislikes and ratings of movies
 │   └── reference.py         # create, rename and delete genres, stars, directors, certifications
 ├── tests/
 │   ├── conftest.py          # shared fixtures (test database, auth headers)
 │   ├── test_api.py          # accounts and authentication tests
 │   ├── test_catalog_crud.py # moderator CRUD tests
 │   ├── test_movie_catalog.py# pagination, filters, search, sorting tests
-│   └── test_genre_counts.py # genres with movie counts tests
+│   ├── test_genre_counts.py # genres with movie counts tests
+│   ├── test_favorites.py    # favorites tests
+│   └── test_feedback.py     # likes, dislikes and ratings tests
 ├── main.py                  # application entry point
 ├── models.py                # database models
 ├── schemas.py               # request and response schemas
@@ -534,96 +540,241 @@ curl http://127.0.0.1:8000/genres/2
 
 ## Feature 4: favorites
 
-Authenticated users can add movies to their favorites and browse them.
+A user keeps a personal list of favorite movies. The list supports the same
+pagination, filters, search and sorting as the catalog.
 
 Branch: `feature/favorites`.
 
 ### Endpoints
 
-| Method | Path | Access | Description |
-|---|---|---|---|
-| POST | `/favorites/{movie_id}` | authenticated | Add movie to favorites |
-| DELETE | `/favorites/{movie_id}` | authenticated | Remove movie from favorites |
-| GET | `/favorites/` | authenticated | List user's favorites |
+All endpoints require a token and work for every role.
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/favorites/` | Page of my favorite movies |
+| POST | `/favorites/{movie_id}` | Add a movie to my favorites |
+| DELETE | `/favorites/{movie_id}` | Remove a movie from my favorites |
 
 ### Rules
 
-- Each user has their own favorites list, isolated from other users.
-- Adding a movie that's already in favorites succeeds (idempotent).
-- Removing a movie that's not in favorites succeeds (idempotent).
-- Favorites are ordered by when they were added, newest first.
-- When a movie is deleted, it's automatically removed from all users' favorites
-  (CASCADE).
-- The response includes the full movie details (name, year, genres, etc.).
+- Every user sees and changes only their own favorites. Two users can have the
+  same movie in their lists.
+- Adding a movie that is already a favorite returns `409`.
+- Adding a movie that does not exist returns `404`.
+- Removing a movie that is not a favorite returns `404`. The movie itself is
+  never deleted by this call.
+- When a moderator deletes a movie from the catalog, it disappears from every
+  user's favorites.
 
-### Examples
-
-Add a movie to favorites:
+### Add a movie
 
 ```bash
 curl -X POST http://127.0.0.1:8000/favorites/1 \
   -H "Authorization: Bearer <access_token>"
 ```
 
-Response `200 OK`:
+Response `201 Created`: the movie, in the same format as the catalog, plus
+`added_at` (UTC):
 
 ```json
-{"message": "Movie added to favorites"}
+{
+  "id": 1,
+  "uuid": "f88cde90-96dc-48bd-b987-30c7816650e5",
+  "name": "Inception",
+  "year": 2010,
+  "price": "9.99",
+  "certification": {"id": 1, "name": "PG-13"},
+  "genres": [{"id": 1, "name": "Sci-Fi"}],
+  "stars": [{"id": 1, "name": "Leonardo DiCaprio"}],
+  "directors": [{"id": 1, "name": "Christopher Nolan"}],
+  "added_at": "2026-12-10T12:30:15.482913"
+}
 ```
 
-List favorites:
+(The example is shortened: the response contains every field of the movie.)
+
+### List favorites
+
+`GET /favorites/` accepts **all the parameters of `GET /movies/`**, see
+[Feature 2](#feature-2-browsing-the-catalog): `page`, `per_page`, `year`,
+`year_from`, `year_to`, `imdb_min`, `imdb_max`, `price_min`, `price_max`,
+`genre_id`, `star_id`, `director_id`, `certification_id`, `search`, `sort_by`
+and `order`. The filters apply only to the user's favorites, and
+`total_items` counts only the matching favorites.
+
+Sorting has one extra option:
+
+| Parameter | Values | Default |
+|---|---|---|
+| `sort_by` | `added_at`, `id`, `name`, `year`, `imdb`, `price`, `votes` | `added_at` |
+| `order` | `asc`, `desc` | `desc` for `added_at`, `asc` for every other field |
+
+So without parameters the newest favorite comes first. Each item has the
+`added_at` field.
+
+The response has the same shape as the catalog:
+
+```json
+{
+  "items": [ { "id": 1, "name": "Inception", "added_at": "...", "...": "..." } ],
+  "page": 1,
+  "per_page": 10,
+  "total_items": 1,
+  "total_pages": 1
+}
+```
+
+Examples:
 
 ```bash
-curl http://127.0.0.1:8000/favorites/ \
+# my favorites, newest first
+curl http://127.0.0.1:8000/favorites/ -H "Authorization: Bearer <access_token>"
+
+# my Sci-Fi favorites released since 2000, best rated first
+curl "http://127.0.0.1:8000/favorites/?genre_id=1&year_from=2000&sort_by=imdb&order=desc" \
+  -H "Authorization: Bearer <access_token>"
+
+# search inside my favorites
+curl "http://127.0.0.1:8000/favorites/?search=dicaprio" \
   -H "Authorization: Bearer <access_token>"
 ```
 
-Response:
-
-```json
-[
-  {
-    "id": 2,
-    "movie_id": 5,
-    "added_at": "2026-12-09T13:30:00Z",
-    "movie": {
-      "id": 5,
-      "uuid": "...",
-      "name": "Inception",
-      "year": 2010,
-      "time": 148,
-      "imdb": 8.8,
-      "votes": 2300000,
-      "meta_score": 74.0,
-      "gross": 836.8,
-      "description": "A thief who steals secrets through dreams.",
-      "price": "9.99",
-      "certification": {"id": 1, "name": "PG-13"},
-      "genres": [{"id": 1, "name": "Sci-Fi"}],
-      "stars": [{"id": 1, "name": "Leonardo DiCaprio"}],
-      "directors": [{"id": 1, "name": "Christopher Nolan"}]
-    }
-  }
-]
-```
-
-Remove from favorites:
+### Remove a movie
 
 ```bash
 curl -X DELETE http://127.0.0.1:8000/favorites/1 \
   -H "Authorization: Bearer <access_token>"
 ```
 
-Response: `204 No Content`
+Response `204 No Content`.
 
 ### Status codes
 
 | Code | When |
 |---|---|
-| 200 | Added to favorites |
-| 204 | Removed from favorites |
+| 200 | List returned |
+| 201 | Movie added |
+| 204 | Movie removed |
 | 401 | No token |
-| 404 | `POST /favorites/{movie_id}` when movie does not exist |
+| 403 | The account is not activated |
+| 404 | The movie does not exist (add) or is not a favorite (remove) |
+| 409 | The movie is already a favorite |
+| 422 | Invalid parameter, for example `page=0` or a reversed range |
+
+---
+
+## Feature 5: likes, dislikes and ratings
+
+Users react to a movie with a like or a dislike and rate it from 1 to 10.
+Anyone can see the totals.
+
+Branch: `feature/movie-likes-ratings`.
+
+### Endpoints
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| GET | `/movies/{movie_id}/feedback` | public | Likes, dislikes and average rating |
+| GET | `/movies/{movie_id}/feedback/me` | token | My reaction and my rating |
+| PUT | `/movies/{movie_id}/reaction` | token | Like or dislike the movie |
+| DELETE | `/movies/{movie_id}/reaction` | token | Remove my like or dislike |
+| PUT | `/movies/{movie_id}/rating` | token | Rate the movie from 1 to 10 |
+| DELETE | `/movies/{movie_id}/rating` | token | Remove my rating |
+
+All users with an activated account can react and rate, whatever their role.
+
+### Rules
+
+- A user has **one reaction** per movie. Sending `dislike` after `like`
+  replaces the like, and sending the same reaction again changes nothing.
+- A user has **one rating** per movie. Sending a new score replaces the old
+  one, so the average is never counted twice for the same user.
+- The score is a whole number from 1 to 10. Values such as `0`, `11` or `7.5`
+  return `422`. The database also enforces the range.
+- A reaction and a rating are independent: removing one does not touch the
+  other.
+- `average_rating` is rounded to 2 decimals and is `null` when nobody rated
+  the movie.
+- Deleting a movie deletes its reactions and ratings.
+- `PUT` returns the updated statistics, so a client can refresh the numbers
+  without another request.
+
+### Like or dislike a movie
+
+```bash
+curl -X PUT http://127.0.0.1:8000/movies/1/reaction \
+  -H "Authorization: Bearer <access_token>" \
+  -H "Content-Type: application/json" \
+  -d '{"reaction": "like"}'
+```
+
+`reaction` is `like` or `dislike`. Response `200 OK`:
+
+```json
+{
+  "movie_id": 1,
+  "likes": 1,
+  "dislikes": 0,
+  "ratings_count": 0,
+  "average_rating": null
+}
+```
+
+### Rate a movie
+
+```bash
+curl -X PUT http://127.0.0.1:8000/movies/1/rating \
+  -H "Authorization: Bearer <access_token>" \
+  -H "Content-Type: application/json" \
+  -d '{"score": 8}'
+```
+
+Response `200 OK`:
+
+```json
+{
+  "movie_id": 1,
+  "likes": 1,
+  "dislikes": 0,
+  "ratings_count": 1,
+  "average_rating": 8.0
+}
+```
+
+### Read the totals and my own feedback
+
+```bash
+curl http://127.0.0.1:8000/movies/1/feedback
+
+curl http://127.0.0.1:8000/movies/1/feedback/me \
+  -H "Authorization: Bearer <access_token>"
+```
+
+```json
+{"movie_id": 1, "reaction": "like", "score": 8}
+```
+
+`reaction` and `score` are `null` when the user has not set them.
+
+### Remove
+
+```bash
+curl -X DELETE http://127.0.0.1:8000/movies/1/reaction -H "Authorization: Bearer <access_token>"
+curl -X DELETE http://127.0.0.1:8000/movies/1/rating   -H "Authorization: Bearer <access_token>"
+```
+
+Response `204 No Content`.
+
+### Status codes
+
+| Code | When |
+|---|---|
+| 200 | Reaction or rating saved, statistics returned |
+| 204 | Reaction or rating removed |
+| 401 | No token (except the public statistics) |
+| 403 | The account is not activated |
+| 404 | The movie does not exist, or there is nothing to remove |
+| 422 | Invalid body: `reaction` is not `like` or `dislike`, `score` is not a whole number from 1 to 10 |
 
 ---
 
@@ -659,7 +810,7 @@ Each feature has its own branch, tests and documentation.
 | 2 | Catalog: pagination, filters, sorting, search | `feature/movie-catalog-filters` | done |
 | 3 | Genres with movie counts | `feature/genres-with-counts` | done |
 | 4 | Favorites | `feature/favorites` | done |
-| 5 | Likes, dislikes and 10-point ratings | `feature/movie-likes-ratings` | planned |
+| 5 | Likes, dislikes and 10-point ratings | `feature/movie-likes-ratings` | done |
 | 6 | Comments, replies and notifications | `feature/movie-comments` | planned |
 | 7 | Shopping cart | `feature/shopping-cart` | planned |
 | 8 | Orders | `feature/orders` | planned |

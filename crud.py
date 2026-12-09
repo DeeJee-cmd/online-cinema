@@ -1,4 +1,7 @@
+from datetime import datetime
+
 from sqlalchemy import delete, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models import (
@@ -8,12 +11,15 @@ from models import (
     Favorite,
     Genre,
     Movie,
+    MovieRating,
+    MovieReaction,
     PasswordResetToken,
     Star,
     User,
     movie_genres,
 )
 from schemas import (
+    FavoriteFilters,
     GenreListQuery,
     MovieCreate,
     MovieFilters,
@@ -358,10 +364,256 @@ async def delete_movie(db: AsyncSession, movie_id: int) -> bool:
     movie = await get_movie(db, movie_id)
     if movie is None:
         return False
+    # SQLite does not enforce ON DELETE CASCADE, so remove the links here.
+    for model in (Favorite, MovieReaction, MovieRating):
+        await db.execute(delete(model).where(model.movie_id == movie_id))
     # Later (orders feature): refuse to delete a movie that was purchased.
     await db.delete(movie)
     await db.commit()
     return True
+
+
+# ---------------------------------------------------------------------------
+# Favorites
+# ---------------------------------------------------------------------------
+
+async def add_favorite(
+        db: AsyncSession,
+        user_id: int,
+        movie_id: int,
+) -> tuple[Movie, datetime]:
+    movie = await get_movie(db, movie_id)
+    if movie is None:
+        raise RelatedNotFoundError("Movie", {movie_id})
+
+    exists = await db.execute(
+        select(Favorite.id).where(
+            Favorite.user_id == user_id, Favorite.movie_id == movie_id
+        )
+    )
+    if exists.first() is not None:
+        raise AlreadyExistsError("The movie is already in favorites.")
+
+    favorite = Favorite(user_id=user_id, movie_id=movie_id)
+    db.add(favorite)
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise AlreadyExistsError("The movie is already in favorites.") from exc
+    return movie, favorite.added_at
+
+
+async def remove_favorite(
+        db: AsyncSession,
+        user_id: int,
+        movie_id: int,
+) -> bool:
+    result = await db.execute(
+        delete(Favorite).where(
+            Favorite.user_id == user_id, Favorite.movie_id == movie_id
+        )
+    )
+    await db.commit()
+    return result.rowcount > 0
+
+
+async def get_favorites_page(
+        db: AsyncSession,
+        user_id: int,
+        filters: FavoriteFilters,
+) -> tuple[list[tuple[Movie, datetime]], int]:
+    """One page of the user's favorite movies and the total number."""
+    on_movie = Favorite.movie_id == Movie.id
+
+    count_query = _apply_filters(
+        select(func.count())
+        .select_from(Movie)
+        .join(Favorite, on_movie)
+        .where(Favorite.user_id == user_id),
+        filters,
+    )
+    total = (await db.execute(count_query)).scalar_one()
+
+    order = filters.order or (
+        "desc" if filters.sort_by == "added_at" else "asc"
+    )
+
+    def direction(column):
+        return column.desc() if order == "desc" else column.asc()
+
+    if filters.sort_by == "added_at":
+        # Favorite.id keeps the order stable for equal timestamps.
+        ordering = [direction(Favorite.added_at), direction(Favorite.id)]
+    else:
+        ordering = [direction(SORT_COLUMNS[filters.sort_by]), Movie.id.asc()]
+
+    query = _apply_filters(
+        select(Movie, Favorite.added_at)
+        .join(Favorite, on_movie)
+        .where(Favorite.user_id == user_id),
+        filters,
+    )
+    result = await db.execute(
+        query.order_by(*ordering)
+        .offset((filters.page - 1) * filters.per_page)
+        .limit(filters.per_page)
+    )
+    return [(row[0], row[1]) for row in result.all()], total
+
+
+# ---------------------------------------------------------------------------
+# Reactions (likes, dislikes) and ratings
+# ---------------------------------------------------------------------------
+
+async def _ensure_movie(db: AsyncSession, movie_id: int) -> None:
+    result = await db.execute(select(Movie.id).where(Movie.id == movie_id))
+    if result.first() is None:
+        raise RelatedNotFoundError("Movie", {movie_id})
+
+
+async def _upsert_user_movie_row(
+        db: AsyncSession,
+        model: type,
+        user_id: int,
+        movie_id: int,
+        **values,
+) -> None:
+    """Create the row of this user and movie, or update the existing one.
+
+    The second attempt covers two requests of the same user racing to insert
+    the same row (the unique constraint rejects one of them).
+    """
+    for attempt in range(2):
+        result = await db.execute(
+            select(model).where(
+                model.user_id == user_id, model.movie_id == movie_id
+            )
+        )
+        row = result.scalar_one_or_none()
+        if row is None:
+            db.add(model(user_id=user_id, movie_id=movie_id, **values))
+        else:
+            for field, value in values.items():
+                setattr(row, field, value)
+        try:
+            await db.commit()
+            return
+        except IntegrityError:
+            await db.rollback()
+            if attempt == 1:
+                raise
+
+
+async def _delete_user_movie_row(
+        db: AsyncSession,
+        model: type,
+        user_id: int,
+        movie_id: int,
+) -> bool:
+    result = await db.execute(
+        delete(model).where(
+            model.user_id == user_id, model.movie_id == movie_id
+        )
+    )
+    await db.commit()
+    return result.rowcount > 0
+
+
+async def get_feedback_stats(db: AsyncSession, movie_id: int) -> dict:
+    await _ensure_movie(db, movie_id)
+
+    reactions = await db.execute(
+        select(MovieReaction.is_like, func.count())
+        .where(MovieReaction.movie_id == movie_id)
+        .group_by(MovieReaction.is_like)
+    )
+    counts = {bool(is_like): total for is_like, total in reactions.all()}
+
+    ratings = await db.execute(
+        select(func.count(), func.avg(MovieRating.score)).where(
+            MovieRating.movie_id == movie_id
+        )
+    )
+    ratings_count, average = ratings.one()
+    return {
+        "movie_id": movie_id,
+        "likes": counts.get(True, 0),
+        "dislikes": counts.get(False, 0),
+        "ratings_count": ratings_count,
+        "average_rating": round(float(average), 2) if average is not None else None,
+    }
+
+
+async def get_my_feedback(
+        db: AsyncSession,
+        user_id: int,
+        movie_id: int,
+) -> dict:
+    await _ensure_movie(db, movie_id)
+
+    reaction = await db.execute(
+        select(MovieReaction.is_like).where(
+            MovieReaction.user_id == user_id,
+            MovieReaction.movie_id == movie_id,
+        )
+    )
+    is_like = reaction.scalar_one_or_none()
+    score = await db.execute(
+        select(MovieRating.score).where(
+            MovieRating.user_id == user_id,
+            MovieRating.movie_id == movie_id,
+        )
+    )
+    return {
+        "movie_id": movie_id,
+        "reaction": None if is_like is None else ("like" if is_like else "dislike"),
+        "score": score.scalar_one_or_none(),
+    }
+
+
+async def set_reaction(
+        db: AsyncSession,
+        user_id: int,
+        movie_id: int,
+        reaction: str,
+) -> dict:
+    await _ensure_movie(db, movie_id)
+    await _upsert_user_movie_row(
+        db, MovieReaction, user_id, movie_id, is_like=(reaction == "like")
+    )
+    return await get_feedback_stats(db, movie_id)
+
+
+async def remove_reaction(
+        db: AsyncSession,
+        user_id: int,
+        movie_id: int,
+) -> bool:
+    await _ensure_movie(db, movie_id)
+    return await _delete_user_movie_row(db, MovieReaction, user_id, movie_id)
+
+
+async def set_rating(
+        db: AsyncSession,
+        user_id: int,
+        movie_id: int,
+        score: int,
+) -> dict:
+    await _ensure_movie(db, movie_id)
+    await _upsert_user_movie_row(
+        db, MovieRating, user_id, movie_id, score=score
+    )
+    return await get_feedback_stats(db, movie_id)
+
+
+async def remove_rating(
+        db: AsyncSession,
+        user_id: int,
+        movie_id: int,
+) -> bool:
+    await _ensure_movie(db, movie_id)
+    return await _delete_user_movie_row(db, MovieRating, user_id, movie_id)
 
 
 # ---------------------------------------------------------------------------
@@ -476,66 +728,3 @@ async def set_user_password(
     user.hashed_password = hash_password(raw_password)
     await db.delete(token_record)
     await db.commit()
-
-
-# ---------------------------------------------------------------------------
-# Favorites
-# ---------------------------------------------------------------------------
-
-async def add_favorite(
-        db: AsyncSession,
-        user_id: int,
-        movie_id: int,
-) -> Favorite:
-    """Add movie to user's favorites. Returns existing if already favorited."""
-    existing = await db.execute(
-        select(Favorite).where(
-            Favorite.user_id == user_id,
-            Favorite.movie_id == movie_id,
-        )
-    )
-    if fav := existing.scalar_one_or_none():
-        return fav
-
-    favorite = Favorite(user_id=user_id, movie_id=movie_id)
-    db.add(favorite)
-    await db.commit()
-    await db.refresh(favorite)
-    return favorite
-
-
-async def remove_favorite(
-        db: AsyncSession,
-        user_id: int,
-        movie_id: int,
-) -> bool:
-    """Remove movie from favorites. Returns True if was removed, False if not found."""
-    result = await db.execute(
-        select(Favorite).where(
-            Favorite.user_id == user_id,
-            Favorite.movie_id == movie_id,
-        )
-    )
-    if favorite := result.scalar_one_or_none():
-        await db.delete(favorite)
-        await db.commit()
-        return True
-    return False
-
-
-async def get_user_favorites(
-        db: AsyncSession,
-        user_id: int,
-) -> list[Favorite]:
-    """Get all user's favorites ordered by added_at desc."""
-    result = await db.execute(
-        select(Favorite)
-        .where(Favorite.user_id == user_id)
-        .order_by(Favorite.added_at.desc())
-    )
-    favorites = list(result.scalars().all())
-    # Ensure movie relationship is loaded
-    for fav in favorites:
-        await db.refresh(fav, ['movie'])
-    # Filter out favorites where movie was deleted (shouldn't happen with CASCADE but safeguard)
-    return [fav for fav in favorites if fav.movie is not None]
