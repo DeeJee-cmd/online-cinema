@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     Float,
@@ -26,6 +27,10 @@ def default_expiry() -> datetime:
 
 def generate_uuid() -> str:
     return str(uuid.uuid4())
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 class User(Base):
@@ -221,20 +226,80 @@ class Movie(Base):
 
 
 class Favorite(Base):
+    """A movie that a user added to their favorites."""
+
     __tablename__ = "favorites"
     __table_args__ = (
-        UniqueConstraint("user_id", "movie_id", name="uq_user_movie"),
+        UniqueConstraint("user_id", "movie_id", name="uq_favorite_user_movie"),
     )
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     user_id = Column(
-        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     movie_id = Column(
-        Integer, ForeignKey("movies.id", ondelete="CASCADE"), nullable=False
+        Integer,
+        ForeignKey("movies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
-    added_at = Column(
-        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+    added_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class MovieReaction(Base):
+    """A like or a dislike. A user has at most one reaction per movie."""
+
+    __tablename__ = "movie_reactions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "movie_id", name="uq_reaction_user_movie"),
     )
 
-    movie = relationship("Movie", lazy="selectin")
+    id = Column(Integer, primary_key=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    movie_id = Column(
+        Integer,
+        ForeignKey("movies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    is_like = Column(Boolean, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class MovieRating(Base):
+    """A rating from 1 to 10. A user has at most one rating per movie."""
+
+    __tablename__ = "movie_ratings"
+    __table_args__ = (
+        UniqueConstraint("user_id", "movie_id", name="uq_rating_user_movie"),
+        CheckConstraint(
+            "score >= 1 AND score <= 10", name="ck_rating_score_range"
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    movie_id = Column(
+        Integer,
+        ForeignKey("movies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    score = Column(Integer, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
