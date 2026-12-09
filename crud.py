@@ -5,6 +5,7 @@ from models import (
     ActivationToken,
     Certification,
     Director,
+    Favorite,
     Genre,
     Movie,
     PasswordResetToken,
@@ -475,3 +476,66 @@ async def set_user_password(
     user.hashed_password = hash_password(raw_password)
     await db.delete(token_record)
     await db.commit()
+
+
+# ---------------------------------------------------------------------------
+# Favorites
+# ---------------------------------------------------------------------------
+
+async def add_favorite(
+        db: AsyncSession,
+        user_id: int,
+        movie_id: int,
+) -> Favorite:
+    """Add movie to user's favorites. Returns existing if already favorited."""
+    existing = await db.execute(
+        select(Favorite).where(
+            Favorite.user_id == user_id,
+            Favorite.movie_id == movie_id,
+        )
+    )
+    if fav := existing.scalar_one_or_none():
+        return fav
+
+    favorite = Favorite(user_id=user_id, movie_id=movie_id)
+    db.add(favorite)
+    await db.commit()
+    await db.refresh(favorite)
+    return favorite
+
+
+async def remove_favorite(
+        db: AsyncSession,
+        user_id: int,
+        movie_id: int,
+) -> bool:
+    """Remove movie from favorites. Returns True if was removed, False if not found."""
+    result = await db.execute(
+        select(Favorite).where(
+            Favorite.user_id == user_id,
+            Favorite.movie_id == movie_id,
+        )
+    )
+    if favorite := result.scalar_one_or_none():
+        await db.delete(favorite)
+        await db.commit()
+        return True
+    return False
+
+
+async def get_user_favorites(
+        db: AsyncSession,
+        user_id: int,
+) -> list[Favorite]:
+    """Get all user's favorites ordered by added_at desc."""
+    result = await db.execute(
+        select(Favorite)
+        .where(Favorite.user_id == user_id)
+        .order_by(Favorite.added_at.desc())
+    )
+    favorites = list(result.scalars().all())
+    # Ensure movie relationship is loaded
+    for fav in favorites:
+        await db.refresh(fav, ['movie'])
+    # Filter out favorites where movie was deleted (shouldn't happen with CASCADE but safeguard)
+    return [fav for fav in favorites if fav.movie is not None]
