@@ -1,5 +1,6 @@
 from decimal import Decimal
 from typing import Annotated, Literal
+from datetime import datetime
 
 from pydantic import (
     BaseModel,
@@ -7,6 +8,7 @@ from pydantic import (
     EmailStr,
     Field,
     StringConstraints,
+    field_serializer,
     model_validator,
 )
 
@@ -224,3 +226,16 @@ class PasswordResetComplete(BaseModel):
 
 class Message(BaseModel):
     message: str
+
+
+class FavoriteRead(BaseModel):
+    id: int
+    movie_id: int
+    added_at: datetime
+    movie: MovieRead
+
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_serializer('added_at')
+    def serialize_datetime(self, dt: datetime, _info):
+        return dt.isoformat()

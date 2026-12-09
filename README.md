@@ -532,6 +532,101 @@ curl http://127.0.0.1:8000/genres/2
 
 ---
 
+## Feature 4: favorites
+
+Authenticated users can add movies to their favorites and browse them.
+
+Branch: `feature/favorites`.
+
+### Endpoints
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| POST | `/favorites/{movie_id}` | authenticated | Add movie to favorites |
+| DELETE | `/favorites/{movie_id}` | authenticated | Remove movie from favorites |
+| GET | `/favorites/` | authenticated | List user's favorites |
+
+### Rules
+
+- Each user has their own favorites list, isolated from other users.
+- Adding a movie that's already in favorites succeeds (idempotent).
+- Removing a movie that's not in favorites succeeds (idempotent).
+- Favorites are ordered by when they were added, newest first.
+- When a movie is deleted, it's automatically removed from all users' favorites
+  (CASCADE).
+- The response includes the full movie details (name, year, genres, etc.).
+
+### Examples
+
+Add a movie to favorites:
+
+```bash
+curl -X POST http://127.0.0.1:8000/favorites/1 \
+  -H "Authorization: Bearer <access_token>"
+```
+
+Response `200 OK`:
+
+```json
+{"message": "Movie added to favorites"}
+```
+
+List favorites:
+
+```bash
+curl http://127.0.0.1:8000/favorites/ \
+  -H "Authorization: Bearer <access_token>"
+```
+
+Response:
+
+```json
+[
+  {
+    "id": 2,
+    "movie_id": 5,
+    "added_at": "2026-12-09T13:30:00Z",
+    "movie": {
+      "id": 5,
+      "uuid": "...",
+      "name": "Inception",
+      "year": 2010,
+      "time": 148,
+      "imdb": 8.8,
+      "votes": 2300000,
+      "meta_score": 74.0,
+      "gross": 836.8,
+      "description": "A thief who steals secrets through dreams.",
+      "price": "9.99",
+      "certification": {"id": 1, "name": "PG-13"},
+      "genres": [{"id": 1, "name": "Sci-Fi"}],
+      "stars": [{"id": 1, "name": "Leonardo DiCaprio"}],
+      "directors": [{"id": 1, "name": "Christopher Nolan"}]
+    }
+  }
+]
+```
+
+Remove from favorites:
+
+```bash
+curl -X DELETE http://127.0.0.1:8000/favorites/1 \
+  -H "Authorization: Bearer <access_token>"
+```
+
+Response: `204 No Content`
+
+### Status codes
+
+| Code | When |
+|---|---|
+| 200 | Added to favorites |
+| 204 | Removed from favorites |
+| 401 | No token |
+| 404 | `POST /favorites/{movie_id}` when movie does not exist |
+
+---
+
 ## Error format
 
 All errors use the same JSON shape.
@@ -563,7 +658,7 @@ Each feature has its own branch, tests and documentation.
 | 1 | Movie models and moderator CRUD | `feature/movie-models-moderator-crud` | done |
 | 2 | Catalog: pagination, filters, sorting, search | `feature/movie-catalog-filters` | done |
 | 3 | Genres with movie counts | `feature/genres-with-counts` | done |
-| 4 | Favorites | `feature/favorites` | planned |
+| 4 | Favorites | `feature/favorites` | done |
 | 5 | Likes, dislikes and 10-point ratings | `feature/movie-likes-ratings` | planned |
 | 6 | Comments, replies and notifications | `feature/movie-comments` | planned |
 | 7 | Shopping cart | `feature/shopping-cart` | planned |
