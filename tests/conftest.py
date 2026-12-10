@@ -3,11 +3,11 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from crud import create_movie, create_named, create_user, set_user_role
+from crud import create_user, set_user_role
 from database import get_db
 from main import app
-from models import Base, Certification, Genre
-from schemas import MovieCreate, UserCreate
+from models import Base
+from schemas import UserCreate
 
 TEST_PASSWORD = "StrongPass123"
 
@@ -63,63 +63,3 @@ async def make_headers(client, session_factory):
         return {"Authorization": f"Bearer {token}"}
 
     return _make
-
-
-@pytest_asyncio.fixture
-async def user_headers(make_headers):
-    """Authorization header for a regular user."""
-    return await make_headers("user")
-
-
-@pytest_asyncio.fixture
-async def moderator_headers(make_headers):
-    """Authorization header for a moderator."""
-    return await make_headers("moderator")
-
-
-@pytest_asyncio.fixture
-async def test_movie(session_factory):
-    """Create a test movie in the database."""
-    async with session_factory() as db:
-        cert = await create_named(db, Certification, "PG-13")
-        genre = await create_named(db, Genre, "Action")
-        movie = await create_movie(
-            db,
-            MovieCreate(
-                name="Test Movie",
-                year=2020,
-                time=120,
-                imdb=7.5,
-                votes=10000,
-                description="A test movie",
-                price=9.99,
-                certification_id=cert.id,
-                genre_ids=[genre.id],
-            ),
-        )
-        return movie
-
-
-@pytest_asyncio.fixture
-async def test_movie_2(session_factory):
-    """Create a second test movie in the database."""
-    async with session_factory() as db:
-        # Reuse existing certification
-        from sqlalchemy import select
-        result = await db.execute(select(Certification))
-        cert = result.scalar_one()
-
-        movie = await create_movie(
-            db,
-            MovieCreate(
-                name="Test Movie 2",
-                year=2021,
-                time=110,
-                imdb=8.0,
-                votes=20000,
-                description="Another test movie",
-                price=12.99,
-                certification_id=cert.id,
-            ),
-        )
-        return movie
