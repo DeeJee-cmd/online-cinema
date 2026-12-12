@@ -1,4 +1,7 @@
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from routers import (
     auth,
@@ -25,6 +28,14 @@ app.include_router(favorites.router)
 app.include_router(feedback.router)
 for reference_router in reference.routers:
     app.include_router(reference_router)
+
+# The web interface is optional: without the `static` folder /ui returns 404.
+STATIC_DIR = Path(__file__).parent / "static"
+app.mount(
+    "/ui",
+    StaticFiles(directory=STATIC_DIR, html=True, check_dir=False),
+    name="ui",
+)
 
 
 @app.get("/")

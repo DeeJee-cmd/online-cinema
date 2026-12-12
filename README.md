@@ -68,6 +68,7 @@ online-cinema/
 ├── models.py                # database models
 ├── schemas.py               # request and response schemas
 ├── crud.py                  # database operations
+├── config.py                # loads .env, database URL
 ├── database.py              # database connection and session
 ├── dependencies.py          # current user and role checks
 ├── security.py              # password hashing and JWT helpers
@@ -76,7 +77,9 @@ online-cinema/
 ├── alembic.ini              # Alembic configuration
 ├── pytest.ini               # pytest configuration
 ├── .coveragerc              # coverage configuration
-├── requirements.txt         # Python dependencies
+├── .flake8                  # flake8 configuration
+├── requirements.txt         # runtime dependencies
+├── requirements-dev.txt     # test and lint tools (includes requirements.txt)
 └── .env.example             # template for environment variables
 ```
 
@@ -96,7 +99,7 @@ Windows (PowerShell):
 ```powershell
 python -m venv venv
 .\venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
 
 Linux / macOS:
@@ -104,8 +107,12 @@ Linux / macOS:
 ```bash
 python3 -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
+
+`requirements.txt` holds only what the application needs to run.
+`requirements-dev.txt` adds pytest, pytest-cov and flake8; use it for
+development. On a server install just `pip install -r requirements.txt`.
 
 ### 3. Configure environment variables
 
@@ -117,6 +124,15 @@ cp .env.example .env
 
 On Windows PowerShell use `Copy-Item .env.example .env`.
 The `.env` file contains secrets and is never committed to git.
+
+`config.py` loads `.env` with python-dotenv, and every module that reads an
+environment variable imports it first. A variable that is missing in `.env`
+falls back to its default (for example `DATABASE_URL` defaults to the local
+SQLite file `online_cinema.db`). Use a long random value for the JWT secret:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
 
 ### 4. Apply database migrations
 
@@ -151,6 +167,12 @@ Run with a coverage report:
 
 ```bash
 pytest --cov=. --cov-report=term-missing
+```
+
+Check the code style:
+
+```bash
+flake8
 ```
 
 The `.coveragerc` file enables `concurrency = greenlet`. Without it the report

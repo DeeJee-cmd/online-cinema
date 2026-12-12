@@ -541,7 +541,9 @@ async def get_feedback_stats(db: AsyncSession, movie_id: int) -> dict:
         "likes": counts.get(True, 0),
         "dislikes": counts.get(False, 0),
         "ratings_count": ratings_count,
-        "average_rating": round(float(average), 2) if average is not None else None,
+        "average_rating": (
+            round(float(average), 2) if average is not None else None
+        ),
     }
 
 
@@ -567,7 +569,9 @@ async def get_my_feedback(
     )
     return {
         "movie_id": movie_id,
-        "reaction": None if is_like is None else ("like" if is_like else "dislike"),
+        "reaction": (
+            None if is_like is None else ("like" if is_like else "dislike")
+        ),
         "score": score.scalar_one_or_none(),
     }
 
@@ -642,7 +646,13 @@ async def create_user(
         is_active=is_active,
     )
     db.add(db_user)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        # Two requests with the same email passed the "already exists"
+        # check at the same time; the unique constraint rejected this one.
+        await db.rollback()
+        raise AlreadyExistsError("Email is already registered.") from exc
     await db.refresh(db_user)
     return db_user
 
@@ -656,11 +666,15 @@ async def create_user_with_activation(
         hashed_password=hash_password(user.password),
     )
     db.add(db_user)
-    await db.flush()
-
-    token = generate_token()
-    db.add(ActivationToken(user_id=db_user.id, token=token))
-    await db.commit()
+    try:
+        await db.flush()
+        token = generate_token()
+        db.add(ActivationToken(user_id=db_user.id, token=token))
+        await db.commit()
+    except IntegrityError as exc:
+        # Same race as in create_user: the unique email constraint fired.
+        await db.rollback()
+        raise AlreadyExistsError("Email is already registered.") from exc
     await db.refresh(db_user)
     return db_user, token
 

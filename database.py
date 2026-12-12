@@ -4,9 +4,9 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-SQLALCHEMY_DATABASE_URL = "sqlite+aiosqlite:///./online_cinema.db"
+from config import DATABASE_URL
 
-engine = create_async_engine(SQLALCHEMY_DATABASE_URL)
+engine = create_async_engine(DATABASE_URL)
 SessionLocal = async_sessionmaker(
     engine, class_=AsyncSession, expire_on_commit=False
 )
