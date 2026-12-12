@@ -1,11 +1,11 @@
-import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
 import jwt
 
-SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-me")
+from config import SECRET_KEY
+
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
 

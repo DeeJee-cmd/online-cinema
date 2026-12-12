@@ -180,7 +180,9 @@ class Certification(Base):
 class Movie(Base):
     __tablename__ = "movies"
     __table_args__ = (
-        UniqueConstraint("name", "year", "time", name="uq_movie_name_year_time"),
+        UniqueConstraint(
+            "name", "year", "time", name="uq_movie_name_year_time"
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -271,7 +273,9 @@ class MovieReaction(Base):
         index=True,
     )
     is_like = Column(Boolean, nullable=False)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
 
 
 class MovieRating(Base):
@@ -299,7 +303,12 @@ class MovieRating(Base):
         index=True,
     )
     score = Column(Integer, nullable=False)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
     updated_at = Column(
-        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
     )

@@ -341,7 +341,9 @@ async def test_reaction_and_rating_do_not_affect_each_other(
 
 
 async def test_my_feedback_is_empty_at_first(client, alice, movie_id):
-    response = await client.get(f"/movies/{movie_id}/feedback/me", headers=alice)
+    response = await client.get(
+        f"/movies/{movie_id}/feedback/me", headers=alice
+    )
 
     assert response.status_code == 200
     assert response.json() == {
@@ -355,7 +357,9 @@ async def test_my_feedback_shows_my_reaction_and_score(
     await react(client, alice, movie_id, "dislike")
     await rate(client, alice, movie_id, 3)
 
-    response = await client.get(f"/movies/{movie_id}/feedback/me", headers=alice)
+    response = await client.get(
+        f"/movies/{movie_id}/feedback/me", headers=alice
+    )
 
     assert response.json() == {
         "movie_id": movie_id, "reaction": "dislike", "score": 3,
@@ -366,7 +370,9 @@ async def test_my_feedback_ignores_other_users(client, alice, bob, movie_id):
     await react(client, bob, movie_id, "like")
     await rate(client, bob, movie_id, 9)
 
-    response = await client.get(f"/movies/{movie_id}/feedback/me", headers=alice)
+    response = await client.get(
+        f"/movies/{movie_id}/feedback/me", headers=alice
+    )
 
     assert response.json()["reaction"] is None
     assert response.json()["score"] is None
@@ -402,7 +408,8 @@ async def test_deleting_a_movie_removes_its_feedback(
 
     deleted = await client.delete(f"/movies/{movie_id}", headers=moderator)
     assert deleted.status_code == 204
-    assert (await client.get(f"/movies/{movie_id}/feedback")).status_code == 404
+    gone = await client.get(f"/movies/{movie_id}/feedback")
+    assert gone.status_code == 404
 
     # SQLite reuses the freed id: the new movie must start without feedback.
     new_id = await create_movie(

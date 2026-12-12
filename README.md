@@ -125,10 +125,20 @@ cp .env.example .env
 On Windows PowerShell use `Copy-Item .env.example .env`.
 The `.env` file contains secrets and is never committed to git.
 
-`config.py` loads `.env` with python-dotenv, and every module that reads an
-environment variable imports it first. A variable that is missing in `.env`
-falls back to its default (for example `DATABASE_URL` defaults to the local
-SQLite file `online_cinema.db`). Use a long random value for the JWT secret:
+`config.py` is the only place that reads environment variables. It loads
+`.env` with python-dotenv and the other modules import their settings from
+it, so `.env` is always loaded before a value is used.
+
+| Variable | Required | Meaning |
+|---|---|---|
+| `SECRET_KEY` | yes | Signs the JWT tokens, at least 32 characters |
+| `DATABASE_URL` | no | Async SQLAlchemy URL, default is the local SQLite file |
+| `APP_URL` | no | Public address used in e-mail links |
+| `EMAIL_FROM` | no | Sender of e-mails |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | no | Mail server. Without `SMTP_HOST` e-mails are only logged |
+
+The application refuses to start when `SECRET_KEY` is missing, too short or
+still has the placeholder from `.env.example`. Generate a key with:
 
 ```bash
 python -c "import secrets; print(secrets.token_urlsafe(32))"
@@ -161,7 +171,8 @@ pytest
 ```
 
 Tests use an in-memory SQLite database, so they never touch
-`online_cinema.db`.
+`online_cinema.db`. `pytest.ini` gives them their own `SECRET_KEY` (through the
+pytest-env plugin), so they do not need a `.env` file.
 
 Run with a coverage report:
 

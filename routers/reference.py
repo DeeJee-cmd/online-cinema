@@ -43,7 +43,9 @@ def build_reference_router(
             "/",
             response_model=list[NameRead],
             summary=f"List all {tag.lower()}",
-            description=f"Returns every {label.lower()} ordered by id. Public.",
+            description=(
+                    f"Returns every {label.lower()} ordered by id. Public."
+            ),
         )
         async def list_items(db: AsyncSession = Depends(get_db)):
             return await list_named(db, model)
@@ -66,8 +68,8 @@ def build_reference_router(
         status_code=201,
         summary=f"Create a {label.lower()}",
         description=(
-            f"Creates a {label.lower()}. The name must be unique. "
-            "Moderators and admins only."
+                f"Creates a {label.lower()}. The name must be unique. "
+                "Moderators and admins only."
         ),
         responses={
             **MODERATOR_RESPONSES,
@@ -114,8 +116,8 @@ def build_reference_router(
         status_code=204,
         summary=f"Delete a {label.lower()}",
         description=(
-            "Moderators and admins only. A certification that is used by "
-            "movies cannot be deleted."
+                "Moderators and admins only. A certification that is used by "
+                "movies cannot be deleted."
         ),
         responses={
             **MODERATOR_RESPONSES,
@@ -139,6 +141,7 @@ def build_reference_router(
     return router
 
 
+# GET /genres/ is in routers/genres.py because it also returns movie counts.
 genres_router = build_reference_router(
     Genre, "/genres", "Genres", "Genre", include_reads=False
 )
