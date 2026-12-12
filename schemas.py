@@ -66,7 +66,9 @@ class MovieBase(BaseModel):
     price: Decimal = Field(
         ge=0, max_digits=10, decimal_places=2, description="Price of access."
     )
-    certification_id: int = Field(description="Id of an existing certification.")
+    certification_id: int = Field(
+        description="Id of an existing certification."
+    )
     genre_ids: list[int] = Field(
         default_factory=list, description="Ids of existing genres."
     )

@@ -62,7 +62,7 @@ async def admin_headers(client, session_factory) -> dict:
         await set_user_role(db, user, "admin")
     return headers
 
-#registration
+
 async def test_register_ok(client):
     response = await client.post("/register", json=USER)
     assert response.status_code == 201
@@ -125,7 +125,7 @@ async def test_email_is_case_insensitive(
     )
     assert response.status_code == 200
 
-#activation
+
 async def test_login_inactive_user_forbidden(client):
     await client.post("/register", json=USER)
     response = await login(client)
@@ -178,7 +178,7 @@ async def test_activation_expired_token(client, session_factory):
     assert response.status_code == 400
     assert (await login(client)).status_code == 403
 
-#login and /me
+
 async def test_login_wrong_password(client, session_factory):
     await client.post("/register", json=USER)
     await activate_in_db(session_factory)
@@ -212,7 +212,7 @@ async def test_me_with_garbage_token(client):
     )
     assert response.status_code == 401
 
-#password reset
+
 async def test_reset_request_unknown_email_same_response(client):
     with patch(SEND_RESET) as mocked:
         response = await client.post(
@@ -343,7 +343,7 @@ async def test_create_film_requires_token(client):
     response = await client.post("/movies/", json=FILM)
     assert response.status_code == 401
 
-#roles
+
 async def test_make_admin_requires_admin(client, session_factory):
     headers = await auth_headers(client, session_factory)
     response = await client.post("/users/1/make_admin", headers=headers)
