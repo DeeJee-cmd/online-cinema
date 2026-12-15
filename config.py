@@ -18,12 +18,12 @@ def _read_secret_key() -> str:
     value = os.getenv("SECRET_KEY", "").strip()
     if not value:
         raise RuntimeError(
-            "SECRET_KEY is not set. Copy .env.example to .env and set "
+            "SECRET_KEY is not set. Copy ..env.example to .env and set "
             "SECRET_KEY to a long random value."
         )
     if value.startswith(PLACEHOLDER_PREFIX):
         raise RuntimeError(
-            "SECRET_KEY still has the placeholder value from .env.example. "
+            "SECRET_KEY still has the placeholder value from ..env.example. "
             "Generate a real one: "
             "python -c \"import secrets; print(secrets.token_urlsafe(32))\""
         )
