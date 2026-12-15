@@ -153,7 +153,7 @@ alembic upgrade head
 ### 5. Create the first administrator (optional)
 
 ```bash
-python create_admin.py
+python create_admin.py admin@example.com StrongPassword123
 ```
 
 ### 6. Run the application
