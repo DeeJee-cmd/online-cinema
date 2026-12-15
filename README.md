@@ -119,7 +119,7 @@ development. On a server install just `pip install -r requirements.txt`.
 Copy the template and fill in your own values:
 
 ```bash
-cp ..env.example .env
+cp .env.example .env
 ```
 
 On Windows PowerShell use `Copy-Item .env.example .env`.
