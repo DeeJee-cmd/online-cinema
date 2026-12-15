@@ -12,6 +12,7 @@ from crud import (
     get_token_record,
     get_user_by_email,
     set_user_password,
+    AlreadyExistsError,
 )
 from database import get_db
 from dependencies import get_current_user
@@ -52,9 +53,13 @@ async def register(
         raise HTTPException(
             status_code=400, detail="Email already registered"
         )
-
-    db_user, token = await create_user_with_activation(db, user)
-    background_tasks.add_task(send_activation_email, db_user.email, token)
+    try:
+        db_user, token = await create_user_with_activation(db, user)
+    except AlreadyExistsError:
+        raise HTTPException(
+            status_code=400, detail="Email already registered"
+        ) from None
+    background_tasks.add_task(send_activation_email, user.email, token)
     return db_user
 
 

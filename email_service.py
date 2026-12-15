@@ -1,17 +1,17 @@
 import logging
-import os
 import smtplib
 from email.message import EmailMessage
 from urllib.parse import quote
+from config import (
+    APP_URL,
+    EMAIL_FROM,
+    SMTP_HOST,
+    SMTP_PORT,
+    SMTP_USER,
+    SMTP_PASSWORD,
+)
 
 logger = logging.getLogger(__name__)
-
-SMTP_HOST = os.getenv("SMTP_HOST")
-SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
-SMTP_USER = os.getenv("SMTP_USER")
-SMTP_PASSWORD = os.getenv("SMTP_PASSWORD")
-EMAIL_FROM = os.getenv("EMAIL_FROM", "noreply@example.com")
-APP_URL = os.getenv("APP_URL", "http://127.0.0.1:8000")
 
 
 def send_email(to_email: str, subject: str, body: str) -> None:
